@@ -31,3 +31,7 @@ __pycache__
 /sprites-gfx
 /glsl-shaders
 /token.txt
+/third_party/SDL2-*/
+/server/obj/
+/server/*.exe
+/server/zelda3_server
