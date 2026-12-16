@@ -35,6 +35,16 @@ You must self-build for now. Steps for 64-bit Windows:<br>
 
 For other platforms and compilers, see: https://github.com/snesrev/zelda3/blob/main/BUILDING.md
 
+With Visual Studio (C++ tools) installed, `build_msvc.bat` builds zelda3.exe instead of TCC (SDL2 still goes in "third_party").
+
+## Online multiplayer
+
+Players on the same server see each other's Link with their name above it, and can hit each other with the sword (damage and knockback are validated by the server).
+
+1. Build and start the server: `server\build_server.bat`, then `server\zelda3_server.exe` (port 7171). See [server/README.md](server/README.md).
+2. In zelda3.ini, section `[Multiplayer]`, set `Server` to the server address and `Name` to your player name.
+3. Start the game and load a save. Two copies on one PC need different names: `zelda3.exe --server 127.0.0.1:7171 --name Bob`.
+
 ## Usage and controls
 
 The game supports snapshots. The joypad input history is also saved in the snapshot. It's thus possible to replay a playthrough in turbo mode to verify that the game behaves correctly.
