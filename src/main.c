@@ -26,6 +26,7 @@
 #include "load_gfx.h"
 #include "util.h"
 #include "audio.h"
+#include "multiplayer.h"
 
 static bool g_run_without_emu = 0;
 
@@ -287,6 +288,17 @@ int main(int argc, char** argv) {
     SwitchDirectory();
   }
   ParseConfigFile(config_file);
+
+  // Multiplayer overrides, so two copies can share one zelda3.ini: --server host:port --name Name
+  while (argc >= 2 && (strcmp(argv[0], "--server") == 0 || strcmp(argv[0], "--name") == 0)) {
+    if (strcmp(argv[0], "--server") == 0)
+      g_config.mp_server = argv[1];
+    else
+      g_config.mp_name = argv[1];
+    argc -= 2, argv += 2;
+  }
+  Mp_Init(g_config.mp_server, g_config.mp_name);
+
   LoadAssets();
   LoadLinkGraphics();
 
@@ -457,9 +469,11 @@ int main(int argc, char** argv) {
       g_gamepad_buttons = 0;
     inputs |= g_gamepad_buttons;
 
+    Mp_BeforeFrame();
     SDL_LockMutex(g_audio_mutex);
     bool is_replay = ZeldaRunFrame(inputs);
     SDL_UnlockMutex(g_audio_mutex);
+    Mp_AfterFrame();
 
     frameCtr++;
 
@@ -497,6 +511,8 @@ int main(int argc, char** argv) {
   }
   if (g_config.autosave)
     HandleCommand(kKeys_Save + 0, true);
+
+  Mp_Shutdown();
 
   // clean sdl
   if (g_config.enable_audio) {

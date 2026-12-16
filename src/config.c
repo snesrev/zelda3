@@ -277,6 +277,8 @@ static int GetIniSection(const char *s) {
     return 4;
   if (StringEqualsNoCase(s, "[GamepadMap]"))
     return 5;
+  if (StringEqualsNoCase(s, "[Multiplayer]"))
+    return 6;
   return -1;
 }
 
@@ -444,6 +446,14 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       return ParseBool(value, &g_config.disable_frame_delay);
     } else if (StringEqualsNoCase(key, "Language")) {
       g_config.language = value;
+      return true;
+    }
+  } else if (section == 6) {
+    if (StringEqualsNoCase(key, "Server")) {
+      g_config.mp_server = value;
+      return true;
+    } else if (StringEqualsNoCase(key, "Name")) {
+      g_config.mp_name = value;
       return true;
     }
   } else if (section == 4) {

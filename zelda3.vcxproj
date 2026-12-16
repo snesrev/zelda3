@@ -236,6 +236,8 @@
     <ClCompile Include="src\main.c" />
     <ClCompile Include="src\messaging.c" />
     <ClCompile Include="src\misc.c" />
+    <ClCompile Include="src\multiplayer.c" />
+    <ClCompile Include="src\net_socket.c" />
     <ClCompile Include="src\audio.c" />
     <ClCompile Include="src\nmi.c" />
     <ClCompile Include="src\overlord.c" />

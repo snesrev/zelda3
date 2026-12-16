@@ -74,6 +74,8 @@ typedef struct Config {
   const char *shader;
   const char *msu_path;
   const char *language;
+  const char *mp_server;  // [Multiplayer] Server = host:port, empty = offline
+  const char *mp_name;    // [Multiplayer] Name
 } Config;
 
 enum {
