@@ -8,12 +8,15 @@
 #include "zelda_rtl.h"
 #include "variables.h"
 #include "assets.h"
+#include "sprite.h"
 #include "snes/ppu.h"
+#include <math.h>
 
 #define MP_MAX_REMOTE 32
 #define MP_RECONNECT_MS 3000
 #define MP_STATE_EVERY_FRAMES 2       // 30 updates per second
 #define MP_IDLE_STATE_EVERY_FRAMES 30 // while not in gameplay
+#define MP_HIT_RETRY_MS 400           // don't report the same target twice within one swing
 
 typedef struct RemotePlayer {
   bool active;
@@ -21,7 +24,15 @@ typedef struct RemotePlayer {
   uint16 id;
   char name[NET_NAME_MAX + 1];
   NetPlayerState state;
+  uint32 next_hit_ms;
 } RemotePlayer;
+
+// A hit confirmed by the server, applied to our Link before the next frame.
+static struct {
+  bool pending;
+  uint8 amount;
+  uint16 attacker_x, attacker_y;
+} g_damage;
 
 enum { kMpOff, kMpDisconnected, kMpConnecting, kMpConnected };
 
@@ -221,6 +232,19 @@ static void Mp_HandlePacket(const uint8 *payload, size_t n) {
     }
     break;
   }
+  case kS2C_Damage: {
+    uint16 target = NetR_U16(&r);
+    NetR_U16(&r);  // attacker id
+    uint8 amount = NetR_U8(&r);
+    uint16 ax = NetR_U16(&r), ay = NetR_U16(&r);
+    if (r.ok && target == g_mp.my_id) {
+      g_damage.pending = true;
+      g_damage.amount = amount;
+      g_damage.attacker_x = ax;
+      g_damage.attacker_y = ay;
+    }
+    break;
+  }
   default:
     break;
   }
@@ -313,6 +337,64 @@ static void Mp_SendState(void) {
   NetWriter w = NetW_Begin(buf, sizeof(buf), kC2S_State);
   NetW_PlayerState(&w, &g_mp.local);
   Mp_Send(buf, NetW_End(&w, buf));
+}
+
+// ---- PvP ----
+
+// Our sword (or dash) hitbox, the same one the game tests against enemies, checked against
+// every other player's body on our map. The server decides whether the hit counts.
+static void Mp_DetectHits(void) {
+  if (!Mp_InGameplay() || link_sword_type == 0 || link_sword_type > 4 || player_oam_y_offset == 0x80)
+    return;
+  SpriteHitBox hb;
+  Player_SetupActionHitBox(&hb);
+  if (hb.r8_xhi == 0x80)
+    return;  // not swinging
+  int ax = hb.r0_xlo | hb.r8_xhi << 8, ay = hb.r1_ylo | hb.r9_yhi << 8;
+  int aw = hb.r2, ah = hb.r3;
+  uint16 key = Mp_MapKey();
+  uint32 now = SDL_GetTicks();
+  for (int i = 0; i < MP_MAX_REMOTE; i++) {
+    RemotePlayer *p = &g_remote[i];
+    if (!p->active || !p->has_state || p->state.map_key != key || p->state.health == 0)
+      continue;
+    // A Link-sized body box, like the 16x16 box used for most enemies.
+    int tx = p->state.x + 2, ty = p->state.y, tw = 12, th = 16;
+    if (ax >= tx + tw || tx >= ax + aw || ay >= ty + th || ty >= ay + ah)
+      continue;
+    if ((int32)(now - p->next_hit_ms) < 0)
+      continue;
+    p->next_hit_ms = now + MP_HIT_RETRY_MS;
+    uint8 buf[NET_MAX_PACKET];
+    NetWriter w = NetW_Begin(buf, sizeof(buf), kC2S_Hit);
+    NetW_U16(&w, p->id);
+    Mp_Send(buf, NetW_End(&w, buf));
+  }
+}
+
+// Same effect as an enemy touching Link (Sprite_AttemptDamageToLinkPlusRecoil): knocked back
+// away from the attacker, briefly stunned, then the game's own damage handling takes over.
+static void Mp_ApplyPendingDamage(void) {
+  if (!g_damage.pending)
+    return;
+  g_damage.pending = false;
+  if (!Mp_InGameplay() || submodule_index != 0 || countdown_for_blink || link_disable_sprite_damage ||
+      link_health_current == 0)
+    return;  // in a transition, or still invulnerable from the last hit
+  int dx = (int)link_x_coord - g_damage.attacker_x, dy = (int)link_y_coord - g_damage.attacker_y;
+  double len = sqrt((double)dx * dx + (double)dy * dy);
+  int vx = 0, vy = 24;
+  if (len >= 1) {
+    vx = (int)(dx * 24 / len);
+    vy = (int)(dy * 24 / len);
+  }
+  link_actual_vel_x = (uint8)(int8)vx;
+  link_actual_vel_y = (uint8)(int8)vy;
+  g_ram[0xc7] = link_actual_vel_z = 12;
+  link_z_coord = 0;
+  link_incapacitated_timer = 19;
+  link_auxiliary_state = 1;
+  link_give_damage = g_damage.amount;
 }
 
 // ---- drawing ----
@@ -489,6 +571,7 @@ void Mp_BeforeFrame(void) {
     return;
   Mp_UpdateConnection();
   Mp_Receive();
+  Mp_ApplyPendingDamage();
 }
 
 void Mp_AfterFrame(void) {
@@ -496,7 +579,9 @@ void Mp_AfterFrame(void) {
     return;
   g_mp.frame++;
   Mp_SnapshotLocal(&g_mp.local);
-  if (g_mp.logged_in)
+  if (g_mp.logged_in) {
     Mp_SendState();
+    Mp_DetectHits();
+  }
   Mp_Flush();
 }
