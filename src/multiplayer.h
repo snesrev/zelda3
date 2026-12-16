@@ -10,3 +10,5 @@ void Mp_Shutdown(void);
 void Mp_BeforeFrame(void);
 // Call right after ZeldaRunFrame: publishes this frame's Link.
 void Mp_AfterFrame(void);
+// Draws the other players and the names on top of the finished frame (ARGB8888 pixels).
+void Mp_DrawOverlay(uint8 *pixels, int pitch, int snes_width, int snes_height, int render_scale);
