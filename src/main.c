@@ -33,7 +33,7 @@ static bool g_run_without_emu = 0;
 static bool LoadRom(const char *filename);
 static void LoadLinkGraphics();
 static void RenderNumber(uint8 *dst, size_t pitch, int n, bool big);
-static void HandleInput(int keyCode, int modCode, bool pressed);
+static void HandleInput(const SDL_KeyboardEvent *key);
 static void HandleCommand(uint32 j, bool pressed);
 static int RemapSdlButton(int button);
 static void HandleGamepadInput(int button, bool pressed);
@@ -429,10 +429,8 @@ int main(int argc, char** argv) {
         }
         break;
       case SDL_KEYDOWN:
-        HandleInput(event.key.keysym.sym, event.key.keysym.mod, true);
-        break;
       case SDL_KEYUP:
-        HandleInput(event.key.keysym.sym, event.key.keysym.mod, false);
+        HandleInput(&event.key);
         break;
       case SDL_QUIT:
         running = false;
@@ -649,8 +647,24 @@ static void HandleCommand_Locked(uint32 j, bool pressed) {
   }
 }
 
-static void HandleInput(int keyCode, int keyMod, bool pressed) {
-  int j = FindCmdForSdlKey(keyCode, keyMod);
+static void HandleInput(const SDL_KeyboardEvent *key) {
+  static uint16 last_cmd[SDL_NUM_SCANCODES];
+  SDL_Scancode scan = key->keysym.scancode;
+  if (scan <= SDL_SCANCODE_UNKNOWN || scan >= SDL_NUM_SCANCODES)
+    return;
+
+  // Release the command selected on keydown, even if modifiers changed.
+  bool pressed = key->type == SDL_KEYDOWN;
+  int j;
+  if (pressed) {
+    j = FindCmdForSdlKey(key->keysym.sym, key->keysym.mod);
+    if (key->repeat && j != last_cmd[scan])
+      return;
+    last_cmd[scan] = j;
+  } else {
+    j = last_cmd[scan];
+    last_cmd[scan] = 0;
+  }
   if (j != 0)
     HandleCommand(j, pressed);
 }

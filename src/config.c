@@ -103,21 +103,27 @@ static int KeyMapHash_Find(uint16 key) {
       return ent->cmd;
     i = ent->next;
   }
-  return 0;
+  return -1;  // Distinguish a missing binding from an explicit Null.
 }
 
 int FindCmdForSdlKey(SDL_Keycode code, SDL_Keymod mod) {
   if (code & ~(SDLK_SCANCODE_MASK | 0x1ff))
     return 0;
-  int key = 0;
+  int mods = 0;
   if (code != SDLK_LALT && code != SDLK_RALT)
-    key |=  mod & KMOD_ALT ? kKeyMod_Alt : 0;
+    mods |= mod & KMOD_ALT ? kKeyMod_Alt : 0;
   if (code != SDLK_LCTRL && code != SDLK_RCTRL)
-    key |= mod & KMOD_CTRL ? kKeyMod_Ctrl : 0;
+    mods |= mod & KMOD_CTRL ? kKeyMod_Ctrl : 0;
   if (code != SDLK_LSHIFT && code != SDLK_RSHIFT)
-    key |= mod & KMOD_SHIFT ? kKeyMod_Shift : 0;
-  key |= REMAP_SDL_KEYCODE(code);
-  return KeyMapHash_Find(key);
+    mods |= mod & KMOD_SHIFT ? kKeyMod_Shift : 0;
+  int key = REMAP_SDL_KEYCODE(code);
+  int cmd = KeyMapHash_Find(key | mods);
+  if (cmd >= 0)
+    return cmd;
+
+  // A held modifier can be a button. Only fall back to controls, never shortcuts.
+  cmd = mods ? KeyMapHash_Find(key) : 0;
+  return cmd >= kKeys_Controls && cmd <= kKeys_Controls_Last ? cmd : 0;
 }
 
 static void ParseKeyArray(char *value, int cmd, int size) {
